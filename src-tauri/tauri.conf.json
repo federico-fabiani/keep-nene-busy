@@ -1,0 +1,75 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "Nene Busy",
+  "version": "0.3.0",
+  "identifier": "com.feder.nenebusy",
+  "build": {
+    "frontendDist": "../dist",
+    "devUrl": "http://localhost:1420",
+    "beforeDevCommand": "npm run dev",
+    "beforeBuildCommand": "npm run build"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Nene Busy",
+        "width": 1120,
+        "height": 720,
+        "minWidth": 1024,
+        "minHeight": 640,
+        "resizable": true,
+        "center": true,
+        "fullscreen": false
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "createUpdaterArtifacts": true,
+    "publisher": "Federico Fabiani",
+    "homepage": "https://github.com/federico-fabiani/keep-nene-busy",
+    "copyright": "Copyright © 2026 Federico Fabiani",
+    "license": "BSD-3-Clause",
+    "licenseFile": "installer/LICENSE.txt",
+    "shortDescription": "Il gioco a schermo intero che tiene occupate le piccole mani.",
+    "longDescription": "Nene Busy trasforma lo schermo in un grande gioco di bolle: tastiera e mouse restano bloccati finché non premi la tua combinazione di sblocco, mentre touchpad e cursore disegnano scie colorate.",
+    "category": "Game",
+    "icon": [
+      "icons/32x32.png",
+      "icons/64x64.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "windows": {
+      "nsis": {
+        "template": "installer/installer.nsi",
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico",
+        "headerImage": "installer/header.bmp",
+        "sidebarImage": "installer/sidebar.bmp",
+        "uninstallerHeaderImage": "installer/header.bmp",
+        "installMode": "currentUser",
+        "languages": ["Italian"],
+        "displayLanguageSelector": false,
+        "compression": "lzma",
+        "startMenuFolder": "Nene Busy"
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDI0MjAxNkQ2QTFEOEVGNTYKUldSVzc5aWgxaFlnSkVoVm1jV0ZQWFpjcGZjQW5IMHNac3JUTitKSi9aVUY1cy94cmFNL2lwemwK",
+      "endpoints": [
+        "https://github.com/federico-fabiani/keep-nene-busy/releases/latest/download/latest.json"
+      ]
+    }
+  }
+}

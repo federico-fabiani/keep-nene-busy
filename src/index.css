@@ -1,0 +1,96 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Nunito Sans Variable", "Segoe UI", sans-serif;
+  --font-display: "Bricolage Grotesque Variable", "Segoe UI", sans-serif;
+
+  --color-cream: #fff6e8;
+  --color-paper: #fffdf8;
+  --color-ink: #1c1838;
+  --color-coral: #ff6b57;
+  --color-coral-deep: #d64530;
+  --color-sun: #ffc94a;
+  --color-mint: #23b8a6;
+  --color-mint-deep: #0f8f81;
+  --color-grape: #6f58ff;
+  --color-bubble: #ff9cc2;
+  --color-night: #0d0a24;
+
+  --shadow-pop: 8px 8px 0 0 var(--color-ink);
+  --shadow-pop-sm: 4px 4px 0 0 var(--color-ink);
+  --shadow-key: 0 4px 0 0 var(--color-ink);
+
+  --animate-float-slow: float 9s ease-in-out infinite;
+  --animate-float-mid: float 6.5s ease-in-out infinite;
+  --animate-wiggle: wiggle 3.2s ease-in-out infinite;
+  --animate-blink: blink 1.5s ease-in-out infinite;
+
+  @keyframes float {
+    0%,
+    100% {
+      transform: translateY(0);
+    }
+    50% {
+      transform: translateY(-10px);
+    }
+  }
+
+  @keyframes wiggle {
+    0%,
+    100% {
+      transform: rotate(-7deg);
+    }
+    50% {
+      transform: rotate(7deg);
+    }
+  }
+
+  @keyframes blink {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.35;
+    }
+  }
+
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background-color: var(--color-cream);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  overscroll-behavior: none;
+  overflow-x: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+button {
+  font: inherit;
+}
+
+::selection {
+  background-color: var(--color-coral);
+  color: var(--color-paper);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

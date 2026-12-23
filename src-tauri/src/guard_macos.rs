@@ -446,7 +446,7 @@ fn handle_key(event_type: CGEventType, event: &CGEvent, shared: &'static Mutex<S
     }
 }
 
-fn modifier_flag_mask(vk: u16) -> Option<u64> {
+pub(crate) fn modifier_flag_mask(vk: u16) -> Option<u64> {
     match vk {
         0xA0 | 0xA1 => Some(CGEventFlags::CGEventFlagShift.bits()),
         0xA2 | 0xA3 => Some(CGEventFlags::CGEventFlagControl.bits()),

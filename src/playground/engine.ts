@@ -2,6 +2,13 @@ import { drawShape, type Shape } from './draw';
 import { keyGlyph, type PlaygroundBatch } from './input';
 import { pickKeyPosition } from './spawn';
 import {
+  createSoundState,
+  reactToSound,
+  SOUND_GATE,
+  type SoundFrame,
+  type SoundState,
+} from './sound';
+import {
   PALETTES,
   approachPalette,
   clonePalette,
@@ -13,6 +20,7 @@ import {
 
 export interface PlaygroundEngine {
   push(batch: PlaygroundBatch): void;
+  pushSound(frame: SoundFrame): void;
   destroy(): void;
 }
 
@@ -22,6 +30,7 @@ const TRAIL_STEP = 6;
 const MAX_TRAIL_POINTS = 360;
 const MAX_PARTICLES = 520;
 const MAX_BUBBLES = 24;
+const MAX_SOUND_RIPPLES = 12;
 const INK = '#1c1838';
 const BURST_SHAPES: Shape[] = [
   'dash',
@@ -87,6 +96,17 @@ interface Bubble {
 }
 
 interface Ripple {
+  x: number;
+  y: number;
+  born: number;
+  ttl: number;
+  from: number;
+  to: number;
+  width: number;
+  color: Rgb;
+}
+
+interface SoundRipple {
   x: number;
   y: number;
   born: number;
@@ -194,6 +214,10 @@ export function createPlayground(canvas: HTMLCanvasElement): PlaygroundEngine {
   let particles: Particle[] = [];
   let bubbles: Bubble[] = [];
   let ripples: Ripple[] = [];
+  let soundRipples: SoundRipple[] = [];
+  let sound: SoundState = createSoundState();
+  let soundEnergy = 0;
+  let lastSoundAt = -1;
   let glyphCount = 0;
   let lastWheelAt = -1;
   let lastPaletteAt = -1;
@@ -532,6 +556,78 @@ export function createPlayground(canvas: HTMLCanvasElement): PlaygroundEngine {
     for (const key of batch.keys) handleKey(key.vk, key.repeat, now);
   }
 
+  function addSoundRipple(ripple: SoundRipple): void {
+    if (soundRipples.length >= MAX_SOUND_RIPPLES) soundRipples.shift();
+    soundRipples.push(ripple);
+  }
+
+  function spawnSoundRipple(
+    now: number,
+    kind: 'bass' | 'voice',
+    level: number,
+    energyLevel: number,
+  ): void {
+    const span = Math.min(width, height);
+    const strength = clamp(level, 0, 1);
+    const x = random(0.12, 0.88) * width;
+    const y = random(0.14, 0.86) * height;
+    if (kind === 'bass') {
+      const far = span * (0.28 + strength * 0.24) * (0.75 + clamp(energyLevel, 0, 1) * 0.25);
+      addSoundRipple({
+        x,
+        y,
+        born: now,
+        ttl: random(1.5, 2.1),
+        from: 18 * unit,
+        to: far,
+        width: 12 * unit,
+        color: pickAccent(),
+      });
+      addSoundRipple({
+        x,
+        y,
+        born: now + 0.09,
+        ttl: random(1.2, 1.7),
+        from: 10 * unit,
+        to: far * 0.72,
+        width: 6 * unit,
+        color: pickAccent(),
+      });
+      return;
+    }
+    addSoundRipple({
+      x,
+      y,
+      born: now,
+      ttl: random(0.95, 1.35),
+      from: 10 * unit,
+      to: span * (0.14 + strength * 0.16),
+      width: 7 * unit,
+      color: pickAccent(),
+    });
+    addSoundRipple({
+      x: x + random(-18, 18) * unit,
+      y: y + random(-18, 18) * unit,
+      born: now + 0.07,
+      ttl: random(0.8, 1.1),
+      from: 6 * unit,
+      to: span * (0.1 + strength * 0.1),
+      width: 4 * unit,
+      color: pickAccent(),
+    });
+  }
+
+  function pushSound(frame: SoundFrame): void {
+    if (disposed || width === 0) return;
+    const now = performance.now() / 1000;
+    const dt = lastSoundAt < 0 ? 1 / 30 : clamp(now - lastSoundAt, 0.001, 0.25);
+    lastSoundAt = now;
+    const reaction = reactToSound(sound, frame, now, dt, SOUND_GATE);
+    sound = reaction;
+    if (reaction.hitBass) spawnSoundRipple(now, 'bass', reaction.bass, reaction.energy);
+    if (reaction.hitVoice) spawnSoundRipple(now, 'voice', reaction.voice, reaction.energy);
+  }
+
   function drawBackground(): void {
     const background = livePalette.bg;
     const gradient = bgCtx.createLinearGradient(0, 0, bgWidth, bgHeight);
@@ -542,7 +638,7 @@ export function createPlayground(canvas: HTMLCanvasElement): PlaygroundEngine {
     bgCtx.fillStyle = gradient;
     bgCtx.fillRect(0, 0, bgWidth, bgHeight);
 
-    const swell = 1 + energy * 0.16;
+    const swell = 1 + energy * 0.16 + soundEnergy * 0.1;
     const span = Math.max(bgWidth, bgHeight);
     const ambientTime = reducedMotion.matches ? 0 : time;
     bgCtx.globalCompositeOperation = 'lighter';
@@ -577,13 +673,13 @@ export function createPlayground(canvas: HTMLCanvasElement): PlaygroundEngine {
       const x = (doodle.nx + driftX) * width;
       const y = (doodle.ny + driftY) * height;
       const pulse = still ? 0.5 : 0.5 + 0.5 * Math.sin(time * 0.9 + doodle.phase);
-      const alpha = 0.1 + pulse * 0.07 + energy * 0.11;
+      const alpha = 0.1 + pulse * 0.07 + energy * 0.11 + soundEnergy * 0.09;
       drawShape(
         ctx,
         doodle.shape,
         x,
         y,
-        doodle.size * unit * (1 + energy * 0.1),
+        doodle.size * unit * (1 + energy * 0.1 + soundEnergy * 0.08),
         still ? doodle.rotation : doodle.rotation + time * doodle.spin,
         livePalette.accents[doodle.colorIndex],
         alpha,
@@ -634,6 +730,30 @@ export function createPlayground(canvas: HTMLCanvasElement): PlaygroundEngine {
       ctx.globalAlpha = (1 - progress) ** 1.7 * 0.9;
       ctx.strokeStyle = css(ripple.color);
       ctx.lineWidth = Math.max(1.5, ripple.width * (1 - progress));
+      ctx.beginPath();
+      ctx.arc(ripple.x, ripple.y, radius, 0, TAU);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawSoundRipples(now: number): void {
+    if (soundRipples.length === 0) return;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = soundRipples.length - 1; i >= 0; i--) {
+      const ripple = soundRipples[i];
+      const progress = (now - ripple.born) / ripple.ttl;
+      if (progress >= 1) {
+        soundRipples.splice(i, 1);
+        continue;
+      }
+      if (progress < 0) continue;
+      const eased = 1 - (1 - progress) ** 2.2;
+      const radius = ripple.from + (ripple.to - ripple.from) * eased;
+      ctx.globalAlpha = (1 - progress) ** 1.9 * 0.34;
+      ctx.strokeStyle = css(ripple.color);
+      ctx.lineWidth = Math.max(1.5, ripple.width * (1 - progress) * 0.8);
       ctx.beginPath();
       ctx.arc(ripple.x, ripple.y, radius, 0, TAU);
       ctx.stroke();
@@ -826,11 +946,15 @@ export function createPlayground(canvas: HTMLCanvasElement): PlaygroundEngine {
     resize();
     approachPalette(livePalette, targetPalette, 1 - Math.exp(-dt * 2.6));
     energy += (0.35 - energy) * (1 - Math.exp(-dt * 1.2));
+    const soundTarget = lastSoundAt >= 0 && now - lastSoundAt < 0.45 ? sound.energy : 0;
+    const soundAttack = soundTarget > soundEnergy ? 12 : 2.4;
+    soundEnergy += (soundTarget - soundEnergy) * (1 - Math.exp(-dt * soundAttack));
     flash *= Math.exp(-dt * 4.8);
     updateParticles(dt);
 
     drawBackground();
     drawAmbient();
+    drawSoundRipples(now);
     drawPointer();
     drawRipples(now);
     drawTrail(now);
@@ -846,6 +970,7 @@ export function createPlayground(canvas: HTMLCanvasElement): PlaygroundEngine {
 
   return {
     push,
+    pushSound,
     destroy() {
       disposed = true;
       cancelAnimationFrame(raf);

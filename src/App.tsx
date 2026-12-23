@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Update } from '@tauri-apps/plugin-updater';
-import { lockScreen, onUnlocked } from './guard';
+import { takeLockRequest } from './desktop';
+import { lockScreen, onLockRequested, onUnlocked } from './guard';
 import { Playground } from './playground/Playground';
 import { SetupScreen } from './setup/SetupScreen';
 import { loadChord, saveChord } from './setup/chord';
@@ -17,9 +18,15 @@ function errorMessage(error: unknown): string {
 
 export function App() {
   const [phase, setPhase] = useState<Phase>('setup');
+  const phaseRef = useRef<Phase>('setup');
   const [chord, setChord] = useState<string[] | null>(() => loadChord());
   const [error, setError] = useState<string | null>(null);
   const [update, setUpdate] = useState<Update | null>(null);
+
+  const changePhase = useCallback((next: Phase) => {
+    phaseRef.current = next;
+    setPhase(next);
+  }, []);
 
   useEffect(() => {
     let stopped = false;
@@ -37,7 +44,7 @@ export function App() {
     void onUnlocked(() => {
       if (stopped) return;
       setError(null);
-      setPhase('setup');
+      changePhase('setup');
     }).then((stop) => {
       if (stopped) stop();
       else stopListening = stop;
@@ -46,7 +53,7 @@ export function App() {
       stopped = true;
       stopListening?.();
     };
-  }, []);
+  }, [changePhase]);
 
   const handleChordChange = useCallback((next: string[]) => {
     setChord(next);
@@ -54,18 +61,41 @@ export function App() {
     saveChord(next);
   }, []);
 
-  async function handleLock() {
-    if (!chord) return;
+  const handleLock = useCallback(async () => {
+    if (!chord || phaseRef.current !== 'setup') return;
+    const phaseNow = () => phaseRef.current;
     setError(null);
-    setPhase('arming');
+    changePhase('arming');
     try {
       await lockScreen(chord);
-      setPhase((current) => (current === 'arming' ? 'locked' : current));
+      if (phaseNow() === 'arming') changePhase('locked');
     } catch (caught) {
       setError(errorMessage(caught));
-      setPhase((current) => (current === 'arming' ? 'setup' : current));
+      if (phaseNow() === 'arming') changePhase('setup');
     }
-  }
+  }, [chord, changePhase]);
+
+  useEffect(() => {
+    let stopped = false;
+    let stopListening: (() => void) | undefined;
+    void onLockRequested(() => {
+      if (stopped) return;
+      void handleLock();
+    }).then((stop) => {
+      if (stopped) stop();
+      else stopListening = stop;
+    });
+    // Il backend ricorda anche una richiesta partita prima che il frontend fosse pronto.
+    void takeLockRequest()
+      .then((pending) => {
+        if (!stopped && pending) void handleLock();
+      })
+      .catch(() => undefined);
+    return () => {
+      stopped = true;
+      stopListening?.();
+    };
+  }, [handleLock]);
 
   if (phase === 'setup') {
     return (

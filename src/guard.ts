@@ -24,9 +24,17 @@ export function onPlaygroundInput(handler: (batch: PlaygroundBatch) => void): Pr
   return listen<PlaygroundBatch>(PLAYGROUND_EVENT, (event) => handler(event.payload));
 }
 
+const LOCK_REQUESTED_EVENT = 'lock-requested';
+
 export function onUnlocked(handler: () => void): Promise<() => void> {
   if (isPreview) {
     return Promise.resolve(onPreviewEvent<string>(UNLOCKED_EVENT, () => handler()));
   }
   return listen<string>(UNLOCKED_EVENT, () => handler());
+}
+
+/** Il backend chiede di bloccare (tray, scorciatoia globale, rilevamento manata). */
+export function onLockRequested(handler: (source: string) => void): Promise<() => void> {
+  if (isPreview) return Promise.resolve(() => {});
+  return listen<string>(LOCK_REQUESTED_EVENT, (event) => handler(event.payload));
 }

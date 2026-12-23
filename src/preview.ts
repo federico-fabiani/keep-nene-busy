@@ -1,4 +1,5 @@
 import type { PlaygroundBatch } from './playground/input';
+import type { SoundFrame } from './playground/sound';
 
 export const PLAYGROUND_EVENT = 'playground-input';
 export const UNLOCKED_EVENT = 'guard-unlocked';
@@ -131,4 +132,85 @@ export function startPreviewGuard(chord: string[]): void {
   window.addEventListener('keyup', onKeyUp, true);
   window.addEventListener('contextmenu', onContextMenu);
   stopPreview = stop;
+}
+
+function previewLevel(rms: number): number {
+  const db = 20 * Math.log10(Math.max(rms, 1e-6));
+  return Math.min(1, Math.max(0, (db + 55) / 43));
+}
+
+/**
+ * Solo per la modalità demo nel browser: replica la cattura del microfono con
+ * la Web Audio API e produce gli stessi frame (energia, bassi, voci) del backend.
+ */
+export async function onPreviewSoundFrame(
+  handler: (frame: SoundFrame) => void,
+): Promise<() => void> {
+  if (!navigator.mediaDevices?.getUserMedia) {
+    throw new Error('Microfono non disponibile in questo browser.');
+  }
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  const context = new AudioContext();
+  try {
+    await context.resume();
+    const source = context.createMediaStreamSource(stream);
+    const full = context.createAnalyser();
+    const bass = context.createAnalyser();
+    const voice = context.createAnalyser();
+    full.fftSize = 1024;
+    bass.fftSize = 1024;
+    voice.fftSize = 1024;
+
+    const bassFilter = context.createBiquadFilter();
+    bassFilter.type = 'lowpass';
+    bassFilter.frequency.value = 200;
+    bassFilter.Q.value = 0.7;
+
+    const voiceLow = context.createBiquadFilter();
+    voiceLow.type = 'lowpass';
+    voiceLow.frequency.value = 3000;
+    voiceLow.Q.value = 0.7;
+
+    const voiceHigh = context.createBiquadFilter();
+    voiceHigh.type = 'highpass';
+    voiceHigh.frequency.value = 250;
+    voiceHigh.Q.value = 0.7;
+
+    source.connect(full);
+    source.connect(bassFilter);
+    bassFilter.connect(bass);
+    source.connect(voiceHigh);
+    voiceHigh.connect(voiceLow);
+    voiceLow.connect(voice);
+
+    const buffer = new Float32Array(full.fftSize);
+    const levelOf = (analyser: AnalyserNode): number => {
+      analyser.getFloatTimeDomainData(buffer);
+      let sum = 0;
+      for (const value of buffer) sum += value * value;
+      return previewLevel(Math.sqrt(sum / buffer.length));
+    };
+
+    const timer = window.setInterval(() => {
+      handler({
+        energy: levelOf(full),
+        bass: levelOf(bass),
+        voice: levelOf(voice),
+      });
+    }, 33);
+
+    return () => {
+      window.clearInterval(timer);
+      source.disconnect();
+      bassFilter.disconnect();
+      voiceHigh.disconnect();
+      voiceLow.disconnect();
+      for (const track of stream.getTracks()) track.stop();
+      void context.close().catch(() => undefined);
+    };
+  } catch (caught) {
+    for (const track of stream.getTracks()) track.stop();
+    void context.close().catch(() => undefined);
+    throw caught;
+  }
 }

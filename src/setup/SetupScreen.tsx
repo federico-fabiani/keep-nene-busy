@@ -1,5 +1,26 @@
-import { Keyboard, KeyRound, Lock, ShieldCheck, TriangleAlert } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import {
+  AudioLines,
+  Hand,
+  Keyboard,
+  KeyRound,
+  Lock,
+  Rocket,
+  ShieldCheck,
+  TriangleAlert,
+} from 'lucide-react';
 import { APP_VERSION } from '../config';
+import {
+  getAutostartSetting,
+  getShortcutStatus,
+  loadSmashDetectPreference,
+  loadSoundReactionPreference,
+  saveSmashDetectPreference,
+  saveSoundReactionPreference,
+  setAutostartSetting,
+  setSmashDetection,
+  type ShortcutStatus,
+} from '../desktop';
 import { ALT_LABEL, isLinux, isMac } from './chord';
 import { ChordRecorder } from './ChordRecorder';
 import { SetupHero } from './SetupHero';
@@ -11,7 +32,126 @@ interface SetupScreenProps {
   onLock: () => void;
 }
 
+function settingsMessage(error: unknown): string {
+  if (typeof error === 'string') return error;
+  if (error instanceof Error) return error.message;
+  return 'Non è stato possibile salvare l’impostazione. Riprova.';
+}
+
+interface ToggleProps {
+  label: string;
+  checked: boolean;
+  disabled?: boolean;
+  onChange: () => void;
+}
+
+function Toggle({ label, checked, disabled, onChange }: ToggleProps) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      disabled={disabled}
+      onClick={onChange}
+      className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border-2 border-ink shadow-key transition-colors focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-grape disabled:opacity-50 ${
+        checked ? 'bg-mint' : 'bg-ink/10'
+      }`}
+    >
+      <span
+        className={`inline-block size-5 rounded-full border-2 border-ink bg-paper transition-transform ${
+          checked ? 'translate-x-[22px]' : 'translate-x-[2px]'
+        }`}
+      />
+    </button>
+  );
+}
+
 export function SetupScreen({ chord, error, onChordChange, onLock }: SetupScreenProps) {
+  const [autostart, setAutostart] = useState<boolean | null>(null);
+  const [autostartBusy, setAutostartBusy] = useState(false);
+  const [shortcut, setShortcut] = useState<ShortcutStatus | null>(null);
+  const [smashDetect, setSmashDetect] = useState(loadSmashDetectPreference);
+  const [smashBusy, setSmashBusy] = useState(false);
+  const [soundReaction, setSoundReaction] = useState(loadSoundReactionPreference);
+  const [settingsError, setSettingsError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let stopped = false;
+    void getAutostartSetting()
+      .then((enabled) => {
+        if (!stopped) setAutostart(enabled);
+      })
+      .catch((caught) => {
+        if (stopped) return;
+        setAutostart(false);
+        setSettingsError(settingsMessage(caught));
+      });
+    void getShortcutStatus()
+      .then((status) => {
+        if (!stopped) setShortcut(status);
+      })
+      .catch(() => undefined);
+    return () => {
+      stopped = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!smashDetect) return;
+    let cancelled = false;
+    void setSmashDetection(true).catch((caught) => {
+      if (cancelled) return;
+      saveSmashDetectPreference(false);
+      setSmashDetect(false);
+      setSettingsError(settingsMessage(caught));
+    });
+    return () => {
+      cancelled = true;
+      void setSmashDetection(false).catch(() => undefined);
+    };
+  }, [smashDetect]);
+
+  async function handleAutostartToggle() {
+    if (autostart === null || autostartBusy) return;
+    const next = !autostart;
+    setSettingsError(null);
+    setAutostartBusy(true);
+    try {
+      await setAutostartSetting(next);
+      setAutostart(next);
+    } catch (caught) {
+      setSettingsError(settingsMessage(caught));
+    } finally {
+      setAutostartBusy(false);
+    }
+  }
+
+  async function handleSmashToggle() {
+    if (smashBusy) return;
+    const next = !smashDetect;
+    setSettingsError(null);
+    setSmashBusy(true);
+    try {
+      await setSmashDetection(next);
+      saveSmashDetectPreference(next);
+      setSmashDetect(next);
+    } catch (caught) {
+      setSettingsError(settingsMessage(caught));
+    } finally {
+      setSmashBusy(false);
+    }
+  }
+
+  const shortcutLabel = shortcut?.label ?? (isMac ? '⌘ + ⌥ + Shift + F12' : 'Ctrl + Alt + Shift + F12');
+  const shortcutUnavailable = shortcut !== null && !shortcut.registered;
+
+  function handleSoundToggle() {
+    const next = !soundReaction;
+    saveSoundReactionPreference(next);
+    setSoundReaction(next);
+  }
+
   return (
     <div className="relative min-h-screen bg-cream">
       <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
@@ -97,6 +237,92 @@ export function SetupScreen({ chord, error, onChordChange, onLock }: SetupScreen
                       ? 'Su Linux serve una sessione Xorg (X11): Wayland non permette il blocco globale.'
                       : 'Ctrl+Alt+Canc e il tasto di accensione restano a Windows.'}
                 </p>
+              </div>
+
+              <div className="mt-4 space-y-3 border-t-2 border-dashed border-ink/15 pt-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="flex items-center gap-1.5 font-display text-sm font-extrabold">
+                      <Rocket className="size-4 text-grape" strokeWidth={2.4} />
+                      Avvio automatico
+                    </p>
+                    <p className="mt-0.5 text-[13px] leading-snug text-ink/70">
+                      Parte in background all'accesso, senza aprire la finestra. Clicca l'icona
+                      accanto all'orologio per bloccare al volo.
+                    </p>
+                  </div>
+                  <Toggle
+                    label="Avvio automatico"
+                    checked={autostart ?? false}
+                    disabled={autostart === null || autostartBusy}
+                    onChange={() => void handleAutostartToggle()}
+                  />
+                </div>
+
+                <div className="rounded-2xl bg-cream px-3.5 py-2.5 text-[13px] leading-snug font-semibold text-ink/80">
+                  <p>
+                    <Keyboard className="mr-1 inline size-3.5 align-[-2px]" strokeWidth={2.4} />
+                    Scorciatoia globale:{' '}
+                    <span className="font-display font-extrabold text-ink">{shortcutLabel}</span>
+                  </p>
+                  {shortcutUnavailable && (
+                    <p className="mt-1 font-bold text-coral-deep">
+                      Già usata da un'altra app: usa l'icona accanto all'orologio per bloccare.
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="flex items-center gap-1.5 font-display text-sm font-extrabold">
+                      <AudioLines className="size-4 text-grape" strokeWidth={2.4} />
+                      Reagisci ai suoni
+                    </p>
+                    <p className="mt-0.5 text-[13px] leading-snug text-ink/70">
+                      Musica e voci in stanza fanno increspare lo sfondo. Il microfono si accende
+                      solo durante il blocco e l'audio non viene registrato né salvato. Per ora
+                      ascolta solo il microfono, non l'audio del PC.
+                    </p>
+                  </div>
+                  <Toggle
+                    label="Reagisci ai suoni"
+                    checked={soundReaction}
+                    onChange={handleSoundToggle}
+                  />
+                </div>
+
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="flex flex-wrap items-center gap-1.5 font-display text-sm font-extrabold">
+                      <Hand className="size-4 text-coral-deep" strokeWidth={2.4} />
+                      Rileva manata
+                      <span className="rounded-full border border-ink bg-sun px-1.5 py-0.5 font-display text-[10px] leading-none font-extrabold uppercase">
+                        Beta
+                      </span>
+                    </p>
+                    <p className="mt-0.5 text-[13px] leading-snug text-ink/70">
+                      Se qualcuno picchia forte sulla tastiera mentre Nene Busy è in background, il
+                      blocco parte da solo. Non blocca i tasti e non registra cosa scrivi, ma essendo
+                      in beta può sbagliare: attivala solo se ti serve.
+                    </p>
+                  </div>
+                  <Toggle
+                    label="Rileva manata (beta)"
+                    checked={smashDetect}
+                    disabled={smashBusy}
+                    onChange={() => void handleSmashToggle()}
+                  />
+                </div>
+
+                {settingsError && (
+                  <p
+                    role="alert"
+                    className="flex items-start gap-2 rounded-2xl border-2 border-coral bg-coral/10 px-4 py-3 text-sm leading-snug font-bold"
+                  >
+                    <TriangleAlert className="mt-0.5 size-4 shrink-0 text-coral-deep" strokeWidth={2.6} />
+                    <span>{settingsError}</span>
+                  </p>
+                )}
               </div>
             </div>
           </section>

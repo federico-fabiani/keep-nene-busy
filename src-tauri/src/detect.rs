@@ -311,7 +311,7 @@ mod platform {
 
 #[cfg(target_os = "macos")]
 mod platform {
-    use super::super::ENABLED;
+    use super::ENABLED;
     use super::{report_key_down, report_key_up};
     use crate::chord::vk_for_macos_keycode;
     use crate::guard::modifier_flag_mask;
@@ -458,7 +458,7 @@ mod platform {
 
 #[cfg(target_os = "linux")]
 mod platform {
-    use super::super::ENABLED;
+    use super::ENABLED;
     use super::{report_key_down, report_key_up};
     use crate::chord::vk_for_linux_keysym;
     use std::ffi::{c_char, c_int, c_ulong};
